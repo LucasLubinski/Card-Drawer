@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Card Drawer Configurator</title>
+    <script>
+      // Set the theme before first paint so the page doesn't flash light
+      try {
+        const t = localStorage.getItem('card-drawer-theme');
+        document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      } catch { document.documentElement.dataset.theme = 'light'; }
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <header>
+          <div class="title-row">
+            <h1>Card Drawer Configurator</h1>
+            <button id="theme" class="ghost icon" title="Dark mode" aria-label="Dark mode">☾</button>
+          </div>
+          <p>Laser-cut modular card catalog</p>
+          <div class="history">
+            <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button id="redo" title="Redo (Ctrl+Y)">↷ Redo</button>
+          </div>
+        </header>
+        <div id="controls"></div>
+        <button id="reset" class="ghost">Reset to defaults</button>
+      </aside>
+      <main>
+        <nav id="tabs">
+          <button data-tab="view3d" class="active">3D preview</button>
+          <button data-tab="sheets">Cut sheets</button>
+          <span id="stats"></span>
+        </nav>
+        <div id="warnings"></div>
+        <section id="view3d" class="pane active">
+          <button id="resetView" class="ghost floating">Reset view</button>
+        </section>
+        <section id="sheets" class="pane">
+          <div id="sheetBar"></div>
+          <div id="sheetList"></div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
