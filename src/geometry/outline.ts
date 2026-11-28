@@ -8,7 +8,7 @@ export interface Seg {
   a: number;
   b: number;
   w: number;
-  /** Fillet radius for the steps into and out of this segment (0 = sharp). */
+  /** Fillet radius for the steps into and out of this segment from shallower neighbours (0 = sharp). */
   r?: number;
 }
 
@@ -104,9 +104,13 @@ export function panelOutline(Lu: number, Lv: number, profiles: Seg[][], cornerCu
   return cleanPolygon(pts);
 }
 
-/** Radius for the step between two neighbouring segments, clamped so the arcs fit. */
+/**
+ * Radius for the step between two neighbouring segments, clamped so the arcs fit.
+ * The deeper segment decides: a rounded cut-away stays rounded where it meets the flat edge, but a
+ * square notch cut into the cut-away keeps square corners.
+ */
 function filletRadius(p: Seg, q: Seg): number {
-  const r = Math.max(p.r ?? 0, q.r ?? 0);
+  const r = (q.w > p.w ? q.r : p.r) ?? 0;
   if (r <= 0) return 0;
   return Math.max(0, Math.min(r, Math.abs(q.w - p.w) / 2, (p.b - p.a) / 2, (q.b - q.a) / 2));
 }
