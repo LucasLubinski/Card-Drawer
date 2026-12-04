@@ -20,7 +20,11 @@
             <h1>Card Drawer Configurator</h1>
             <button id="theme" class="ghost icon" title="Dark mode" aria-label="Dark mode">☾</button>
           </div>
-          <p>Laser-cut modular card catalog</p>
+          <p id="subtitle">Laser-cut modular card catalog</p>
+          <div class="mode-switch" role="group" aria-label="What the cabinet stores">
+            <button data-mode="cards">Card drawers</button>
+            <button data-mode="bins">Plano bins</button>
+          </div>
           <div class="history">
             <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
             <button id="redo" title="Redo (Ctrl+Y)">↷ Redo</button>

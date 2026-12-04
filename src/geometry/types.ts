@@ -21,7 +21,7 @@ export interface Placement {
 }
 
 /** `marker`: a 3D-only warning sign (e.g. a knob hole that can't be cut), never faded or highlighted. */
-export type PartKind = 'cabinet' | 'drawer' | 'divider' | 'card' | 'marker';
+export type PartKind = 'cabinet' | 'drawer' | 'divider' | 'card' | 'bin' | 'marker';
 
 export interface PartDef {
   name: string;

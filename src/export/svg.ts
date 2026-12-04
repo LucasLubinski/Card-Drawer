@@ -25,19 +25,3 @@ export function sheetSvg(sheet: Sheet): string {
     `</g></svg>`,
   ].join('\n');
 }
-
-/** Screen preview: filled parts on a sheet-coloured background. */
-export function sheetPreviewSvg(sheet: Sheet): string {
-  const { w, h } = sheet;
-  const parts = sheet.parts
-    .map((p) => {
-      const d = [p.outline, ...p.holes].map((poly) => pathD(poly, h)).join('');
-      return `<path d="${d}"><title>${p.name}</title></path>`;
-    })
-    .join('');
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${f(w + 4)} ${f(h + 4)}" preserveAspectRatio="xMidYMid meet">` +
-    `<rect x="0" y="0" width="${f(w)}" height="${f(h)}" fill="#fbf7ef" stroke="#9aa0a6" stroke-width="1" stroke-dasharray="6 4"/>` +
-    `<g fill="#e3c99b" fill-rule="evenodd" stroke="#b3261e" stroke-width="0.6">${parts}</g></svg>`
-  );
-}

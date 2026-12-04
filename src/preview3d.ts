@@ -9,6 +9,7 @@ const COLORS: Record<PartKind, number> = {
   drawer: 0xe8d3a8,
   divider: 0xb98656,
   card: 0x34507f,
+  bin: 0x9fc3d8,
   marker: 0xe5484d,
 };
 const DIM_COLOR = 0x1f6feb;
@@ -83,6 +84,8 @@ export class Preview3D {
       drawer: mat(COLORS.drawer),
       divider: mat(COLORS.divider),
       card: mat(COLORS.card, 0.5),
+      // Clear plastic tackle bins: see-through so the shelves stay visible
+      bin: new THREE.MeshStandardMaterial({ color: COLORS.bin, roughness: 0.3, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }),
       // Warning markers stay bright whatever else is faded
       marker: new THREE.MeshBasicMaterial({ color: COLORS.marker, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
     };

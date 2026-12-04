@@ -1,17 +1,18 @@
 import './style.css';
 import { annotate } from './annotations';
 import { sheetDxf } from './export/dxf';
-import { sheetPreviewSvg, sheetSvg } from './export/svg';
+import { sheetSvg } from './export/svg';
 import { buildModel, type Fix, type Model } from './geometry/model';
 import { layoutSheets, type Sheet } from './layout';
-import { DEFAULTS, MATERIALS, VIEW_KEYS, matchMaterial, normalize, type Params } from './params';
+import { SheetEditor, type Format } from './sheetEditor';
+import { BIN_PRESETS, DEFAULTS, MATERIALS, VIEW_KEYS, matchBin, matchMaterial, normalize, type Params, type StorageMode } from './params';
 import { Preview3D } from './preview3d';
 import { fmt, fromUnit, roundIn, toUnit, type Unit } from './units';
 
 // ----- control definitions -----
 
 type NumKey = { [K in keyof Params]: Params[K] extends number ? K : never }[keyof Params];
-type SelKey = 'sideStyle' | 'frontDisplay' | 'pullStyle' | 'knobPlace' | 'unit' | 'sheetUnit';
+type SelKey = 'sideStyle' | 'frontDisplay' | 'pullStyle' | 'knobPlace' | 'unit' | 'sheetUnit' | 'binFacing';
 
 interface Base {
   label: string;
@@ -33,7 +34,8 @@ type Ctl =
   | (Base & { type: 'select'; key: SelKey; options: [string, string][] })
   | (Base & { type: 'toggle'; key: 'lockDivider' | 'knobPlate' | 'magnets' })
   | (Base & { type: 'chain'; key: 'lockSections' | 'lockLip'; on: string; off: string })
-  | (Base & { type: 'material' });
+  | (Base & { type: 'material' })
+  | (Base & { type: 'binPreset' });
 
 const range = (key: NumKey, label: string, min: number, max: number, step: number, unit: string | undefined, hint: string, extra: Partial<Ctl> = {}): Ctl =>
   ({ type: 'range', key, label, min, max, step, unit, hint, ...extra }) as Ctl;
@@ -51,20 +53,31 @@ const knobTakeOver = (p: Params) => {
   p.knobPlace = 'custom';
 };
 
-const GROUPS: { title: string; ctls: Ctl[] }[] = [
+/** `mode`: the group only shows for that storage mode. */
+const GROUPS: { title: string; mode?: StorageMode; ctls: Ctl[] }[] = [
   { title: 'Units', ctls: [
     { type: 'select', key: 'unit', label: 'Show sizes in', hint: 'Display only. Cut files are always in millimetres.', options: [['mm', 'Millimetres (mm)'], ['cm', 'Centimetres (cm)'], ['in', 'Inches (in)']] },
   ] },
   { title: 'Grid', ctls: [
-    range('rows', 'Rows', 1, 8, 1, undefined, 'Rows of drawers. Each extra row adds a shelf.'),
-    range('cols', 'Columns', 1, 8, 1, undefined, 'Columns of drawers. Each extra column adds a partition.'),
+    range('rows', 'Rows', 1, 8, 1, undefined, 'How many drawers (or bins) high. Each extra row adds a shelf.'),
+    range('cols', 'Columns', 1, 8, 1, undefined, 'How many drawers (or bins) across. Each extra column adds a partition.'),
   ] },
-  { title: 'Cards', ctls: [
+  { title: 'Bins', mode: 'bins', ctls: [
+    { type: 'binPreset', label: 'Bin size', hint: 'Fills in the bin length, width and height from the listed size. Measure your own bins: real sizes vary a little, and a handle or latch lip that sticks out counts.' },
+    range('binL', 'Bin length', 100, 600, 0.5, 'mm', 'Outside length of one bin (its long side), including any lip.'),
+    range('binW', 'Bin width', 60, 400, 0.5, 'mm', 'Outside width of one bin (its short side), including any lip.'),
+    range('binH', 'Bin height', 20, 200, 0.5, 'mm', 'Outside height of one bin with the lid closed.'),
+    { type: 'select', key: 'binFacing', label: 'Bin direction', hint: 'Short end out: bins slide in lengthwise, like the racks Plano sells (narrow, deep cabinet). Long side out: a wider, shallower cabinet, but each shelf spans further.', options: [['narrow', 'Short end out (slide in lengthwise)'], ['wide', 'Long side out']] },
+    range('binSideGap', 'Side clearance', 0, 15, 0.5, 'mm', 'Total side-to-side room between a bin and its opening, so it slides easily.'),
+    range('binTopGap', 'Space above bin', 0, 40, 1, 'mm', 'Room between the top of a bin and the shelf above, to lift it out.'),
+    range('binBackGap', 'Space behind bin', 0, 40, 1, 'mm', 'Room between the back of a bin and the cabinet back. The bin fronts sit flush with the cabinet front.'),
+  ] },
+  { title: 'Cards', mode: 'cards', ctls: [
     range('cardW', 'Card width (sleeved)', 55, 100, 0.5, 'mm', 'Width of one sleeved card. Sets the drawer width.'),
     range('cardH', 'Card height (sleeved)', 80, 130, 0.5, 'mm', 'Height of one sleeved card standing up. Sets the cell height.'),
     range('cardPlay', 'Side play', 0, 10, 0.5, 'mm', 'Extra room beside the cards so they are easy to flip through.'),
   ] },
-  { title: 'Drawer', ctls: [
+  { title: 'Drawer', mode: 'cards', ctls: [
     range('drawerDepth', 'Drawer depth', 80, 500, 5, 'mm', 'Outside front-to-back length of a drawer. The cabinet depth follows.'),
     range('drawerHeight', 'Wall height', 25, 140, 1, 'mm', 'Height of the drawer front, back and walls (with shaped sides: the tall ends).'),
     range('drawerGap', 'Drawer clearance', 0.5, 5, 0.25, 'mm', 'Total side-to-side gap between a drawer and its opening.'),
@@ -76,7 +89,7 @@ const GROUPS: { title: string; ctls: Ctl[] }[] = [
     range('frontLen', 'Front section', 5, 200, 1, 'mm', 'Length of the tall section at the front of the drawer.', { show: shapedOnly, link: (p: Params) => (p.lockSections ? ['backLen'] : []) }),
     range('filletR', 'Curve radius', 0, 30, 0.5, 'mm', 'Radius of the rounded step between the tall and low sections.', { show: shapedOnly }),
   ] },
-  { title: 'Drawer front', ctls: [
+  { title: 'Drawer front', mode: 'cards', ctls: [
     { type: 'select', key: 'frontDisplay', label: 'Display card', hint: 'Show one card through a window in the front. A ledge and a backer behind the front hold it; set the slot depth below.', options: [['none', 'None (blank front)'], ['art', 'Art window'], ['full', 'Full card']] },
     range('windowLipTop', 'Window lip, top', 0.5, 40, 0.5, 'mm', 'How far the frame overlaps the top edge of the card. Bigger = more wood above the opening.', { show: fullOnly, link: (p: Params) => (p.lockLip ? ['windowLip', 'windowLipBottom'] : []) }),
     range('windowLip', 'Window lip, sides', 0.5, 25, 0.5, 'mm', 'How far the frame overlaps the left and right edges of the card. Bigger = narrower opening.', { show: fullOnly, link: (p: Params) => (p.lockLip ? ['windowLipTop', 'windowLipBottom'] : []) }),
@@ -94,7 +107,7 @@ const GROUPS: { title: string; ctls: Ctl[] }[] = [
     range('magnetD', 'Magnet diameter', 2, 20, 0.1, 'mm', 'Pocket diameter. Measure your magnets; add about 0.1 mm for a snug press fit, more if you will glue them.', { show: (p: Params) => p.frontDisplay === 'none' && p.knobPlate && p.magnets }),
     range('magnetInset', 'Magnet inset', 3, 40, 0.5, 'mm', 'Distance from the inside edges of the front (side joints, drawer bottom, top edge) to each magnet centre.', { show: (p: Params) => p.frontDisplay === 'none' && p.knobPlate && p.magnets }),
   ] },
-  { title: 'Dividers', ctls: [
+  { title: 'Dividers', mode: 'cards', ctls: [
     range('dividerHeight', 'Divider height', 20, 140, 1, 'mm', 'Height of the dividers from the drawer floor. Taller than the cards leaves room for labels.', { locked: (p: Params) => p.lockDivider }),
     { type: 'toggle', key: 'lockDivider', label: 'Match wall height', hint: 'Lock the divider tops flush with the walls where the notches are.' },
     range('dividerR', 'Divider corner radius', 0, 30, 0.5, 'mm', 'Rounds the top corners of the dividers. 0 = square. Only the part standing above the notch ears can be rounded, so it is hidden while the dividers match the wall height.', { show: (p: Params) => !p.lockDivider }),
@@ -116,7 +129,7 @@ const GROUPS: { title: string; ctls: Ctl[] }[] = [
     range('sheetH', 'Sheet height', 150, 1500, 10, 'mm', 'Height of the sheets you cut from (or the laser bed).', { sheet: true }),
   ] },
   { title: 'View', ctls: [
-    range('pullOut', 'Pull drawers out', 0, 400, 5, 'mm', 'Preview only. Slides every drawer out. You can also click a drawer.'),
+    range('pullOut', 'Pull out', 0, 400, 5, 'mm', 'Preview only. Slides every drawer (or bin) out. You can also click one to slide it.'),
     range('ghostOpacity', 'Faded parts opacity', 0, 0.8, 0.01, undefined, 'How visible the other parts are while you edit a setting.'),
   ] },
 ];
@@ -154,7 +167,6 @@ $('#theme').addEventListener('click', () => {
   localStorage.setItem(THEME_STORE, dark ? 'dark' : 'light');
   applyTheme(dark);
 });
-let sheets: Sheet[] = [];
 
 // ----- undo / redo (design settings only; view settings are skipped) -----
 
@@ -192,8 +204,9 @@ window.addEventListener('keydown', (ev) => {
   if (!(ev.ctrlKey || ev.metaKey)) return;
   if ((document.activeElement as HTMLInputElement | null)?.type === 'number') return; // let the field undo its own typing
   const k = ev.key.toLowerCase();
-  if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); go(-1); }
-  else if (k === 'y' || (k === 'z' && ev.shiftKey)) { ev.preventDefault(); go(1); }
+  const onSheets = $('#sheets').classList.contains('active'); // there, undo/redo moves parts first
+  if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); if (!(onSheets && editor.undo())) go(-1); }
+  else if (k === 'y' || (k === 'z' && ev.shiftKey)) { ev.preventDefault(); if (!(onSheets && editor.redo())) go(1); }
 });
 
 // ----- active control (hover > focus > fix flash) → 3D annotation -----
@@ -420,25 +433,34 @@ for (const g of GROUPS) {
         row.classList.toggle('linked', on);
       };
     } else {
-      const made = makeRow('t', c);
-      rows.delete('t'); // the material row highlights like thickness but doesn't own the key
+      // Preset dropdowns: pick one to fill in several values; shows "Custom" once they no longer match
+      const bin = c.type === 'binPreset';
+      const like = bin ? 'binL' : 't'; // highlights like this key but doesn't own it
+      const made = makeRow(like, c);
+      rows.delete(like);
       row = made.row;
       row.innerHTML = `<label></label>`;
       row.querySelector('label')!.append(labelText(c.label, made.hint));
       const s = document.createElement('select');
-      for (const m of MATERIALS) s.append(new Option(m.label, m.id));
+      for (const m of bin ? BIN_PRESETS : MATERIALS) s.append(new Option(m.label, m.id));
       const custom = new Option('Custom', 'custom');
       custom.disabled = true;
       s.append(custom);
       s.addEventListener('change', () => {
-        const m = MATERIALS.find((m) => m.id === s.value);
-        if (!m) return;
-        Object.assign(params, { t: m.t, kerf: m.kerf, fit: m.fit });
+        if (bin) {
+          const b = BIN_PRESETS.find((b) => b.id === s.value);
+          if (!b) return;
+          Object.assign(params, { binL: b.L, binW: b.W, binH: b.H });
+        } else {
+          const m = MATERIALS.find((m) => m.id === s.value);
+          if (!m) return;
+          Object.assign(params, { t: m.t, kerf: m.kerf, fit: m.fit });
+        }
         afterChange(false);
         commit();
       });
       row.append(s);
-      sync = () => { s.value = matchMaterial(params); };
+      sync = () => { s.value = bin ? matchBin(params) : matchMaterial(params); };
     }
 
     const show = c.show;
@@ -448,15 +470,37 @@ for (const g of GROUPS) {
     });
     fs.append(row);
   }
+  const mode = g.mode;
+  if (mode) syncers.push(() => { fs.hidden = params.mode !== mode; });
   controls.append(fs);
 }
+
+// Storage mode switch at the top of the sidebar
+const SUBTITLE: Record<StorageMode, string> = {
+  cards: 'Laser-cut modular card catalog',
+  bins: 'Laser-cut rack for Plano tackle bins',
+};
+document.querySelectorAll<HTMLButtonElement>('.mode-switch button').forEach((b) => {
+  const m = b.dataset.mode as StorageMode;
+  b.addEventListener('click', () => {
+    if (params.mode === m) return;
+    params.mode = m;
+    afterChange(false);
+    commit();
+  });
+  syncers.push(() => {
+    b.setAttribute('aria-pressed', String(params.mode === m));
+    if (params.mode === m) $('#subtitle').textContent = SUBTITLE[m];
+  });
+});
 
 function syncControls() {
   syncers.forEach((s) => s());
 }
 
 $('#reset').addEventListener('click', () => {
-  const keep = Object.fromEntries(VIEW_KEYS.map((k) => [k, params[k]]));
+  // Reset stays in the current mode (cards or bins)
+  const keep = { ...Object.fromEntries(VIEW_KEYS.map((k) => [k, params[k]])), mode: params.mode };
   Object.assign(params, DEFAULTS, keep);
   preview.resetView();
   afterChange(false);
@@ -492,25 +536,28 @@ function afterChange(viewOnly: boolean) {
   });
 }
 
+let shownMode = params.mode;
 function regen(viewOnly = false) {
   localStorage.setItem(STORE, JSON.stringify(params));
   if (viewOnly) return refreshAnnotation();
   model = buildModel(params);
   syncControls(); // auto-positioned sliders show values from the new model
+  if (params.mode !== shownMode) preview.resetView(); // the cabinet changes size a lot: frame it again
+  shownMode = params.mode;
   preview.update(model.parts, model.dims, params.t, params.rows * params.cols);
   refreshAnnotation();
 
   const { dims } = model;
   const layout = layoutSheets(model.parts, params);
-  sheets = layout.sheets;
   const partCount = model.parts.filter((p) => !p.noCut).reduce((n, p) => n + p.instances.length, 0);
   const u = params.unit;
-  $('#stats').textContent =
-    `${roundIn(dims.W, u)} × ${roundIn(dims.H, u)} × ${fmt(dims.D, u)} · ${params.rows * params.cols} drawers · ${partCount} parts · ${plural(sheets.length, 'sheet')}`;
+  statsText = `${roundIn(dims.W, u)} × ${roundIn(dims.H, u)} × ${fmt(dims.D, u)} · ${plural(params.rows * params.cols, params.mode === 'bins' ? 'bin' : 'drawer')} · ${partCount} parts`;
 
   renderWarnings(layout.oversize);
-  renderSheets();
+  editor.setAuto(layout.sheets, params.sheetW, params.sheetH);
+  renderSheetBar();
 }
+let statsText = '';
 
 function applyFix(fix: Fix) {
   hoverKey = null; // the button is about to disappear, so it never gets a pointerleave
@@ -526,7 +573,7 @@ function renderWarnings(oversize: string[]) {
   if (box.contains(document.querySelector('#warnings button.fix:hover'))) hoverKey = null;
   box.innerHTML = '';
   const list = [...model.warnings];
-  if (oversize.length) list.push({ text: `Larger than the sheet: ${[...new Set(oversize)].join(', ')}. Use a bigger sheet or smaller drawers.` });
+  if (oversize.length) list.push({ text: `Larger than the sheet: ${[...new Set(oversize)].join(', ')}. Use a bigger sheet or ${params.mode === 'bins' ? 'fewer columns or rows' : 'smaller drawers'}.` });
   for (const w of list) {
     const row = document.createElement('div');
     row.className = 'warning';
@@ -546,16 +593,19 @@ function renderWarnings(oversize: string[]) {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sheetSize = (w: number, h: number) => `${roundIn(w, params.sheetUnit)} × ${fmt(h, params.sheetUnit)}`;
 
-const FORMATS = {
+const FORMATS: Record<Format, { make: (s: Sheet) => string; type: string }> = {
   svg: { make: sheetSvg, type: 'image/svg+xml' },
   dxf: { make: sheetDxf, type: 'application/dxf' },
 };
-type Format = keyof typeof FORMATS;
 const downloadSheet = (s: Sheet, i: number, f: Format) => download(`sheet-${i + 1}.${f}`, FORMATS[f].make(s), FORMATS[f].type);
 const button = (textContent: string, onclick: () => void, className = '') =>
   Object.assign(document.createElement('button'), { textContent, onclick, className });
 
-function renderSheets() {
+const editor = new SheetEditor($('#sheetList'), { download: downloadSheet, sizeLabel: sheetSize, changed: () => renderSheetBar() });
+
+function renderSheetBar() {
+  const { sheets } = editor;
+  $('#stats').textContent = `${statsText} · ${plural(sheets.length, 'sheet')}`;
   const bar = $('#sheetBar');
   const big = sheets.filter((s) => s.oversize).length;
   const summary = `${plural(sheets.length - big, 'sheet')} at ${sheetSize(params.sheetW, params.sheetH)}${big ? ` + ${big} oversized` : ''}`;
@@ -564,29 +614,13 @@ function renderSheets() {
     button('Download all (SVG)', () => sheets.forEach((s, i) => downloadSheet(s, i, 'svg')), 'primary'),
     button('Download all (DXF)', () => sheets.forEach((s, i) => downloadSheet(s, i, 'dxf'))),
   );
-
-  const list = $('#sheetList');
-  list.innerHTML = '';
-  sheets.forEach((s, i) => {
-    const card = document.createElement('div');
-    card.className = 'sheet';
-    const head = document.createElement('header');
-    head.innerHTML = `<strong>Sheet ${i + 1}</strong>`;
-    if (s.oversize) {
-      card.classList.add('oversize');
-      head.append(Object.assign(document.createElement('span'), { className: 'oversize-note', textContent: `⚠ ${sheetSize(s.w, s.h)}: larger than your sheet` }));
-    }
-    head.append(button('SVG', () => downloadSheet(s, i, 'svg')), button('DXF', () => downloadSheet(s, i, 'dxf')));
-    const counts = new Map<string, number>();
-    s.parts.forEach((p) => counts.set(p.name, (counts.get(p.name) ?? 0) + 1));
-    const legend = document.createElement('div');
-    legend.className = 'parts';
-    legend.textContent = [...counts].map(([n, c]) => `${c}× ${n}`).join(' · ');
-    card.append(head);
-    card.insertAdjacentHTML('beforeend', sheetPreviewSvg(s));
-    card.append(legend);
-    list.append(card);
-  });
+  const edit = Object.assign(document.createElement('div'), { className: 'edit-row' });
+  const span = (className: string, text: string) => Object.assign(document.createElement('span'), { className, textContent: text });
+  edit.append(span('hint', 'Drag a part to move it (hold Shift to stop snapping) · R or right-click rotates it · drop it on another sheet to move it there · Ctrl+Z undoes a move'));
+  if (editor.wasReset) edit.append(span('reset-note', 'The parts changed, so the manual layout went back to automatic.'));
+  if (editor.badCount) edit.append(span('bad-note', `⚠ ${plural(editor.badCount, 'part')} overlap or cross the sheet edge. Fix before cutting.`));
+  if (editor.edited) edit.append(span('manual-tag', 'Manual layout'), button('Reset to auto layout', () => editor.reset()));
+  bar.append(edit);
 }
 
 function download(name: string, text: string, type: string) {

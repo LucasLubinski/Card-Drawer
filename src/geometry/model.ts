@@ -2,7 +2,8 @@ import { computeDims, type Dims, type Params } from '../params';
 import { fmt } from '../units';
 import { cabinetParts } from './cabinet';
 import { drawerParts, type Box2, type DrawerInfo } from './drawer';
-import type { PartDef } from './types';
+import { rect } from './outline';
+import type { PartDef, Placement } from './types';
 
 /** A one-click fix: apply `patch`, then show the edit hint for `key`. */
 export interface Fix {
@@ -25,7 +26,67 @@ export interface Model {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Bin rack: the cabinet grid sized for bins, plus a 3D-only bin in every opening (nothing to cut but the cabinet). */
+function buildBinModel(p: Params): Model {
+  const dims = computeDims(p);
+  const { t, rows, cols } = p;
+  const { cw, ch, D, dw: bw, dh: bh, dd: bd } = dims;
+  const L = (mm: number) => fmt(mm, p.unit);
+  // Drawer info is not used in bin mode, but the edit hints and knob sliders expect one
+  const info = drawerParts({ ...p, mode: 'cards' }, computeDims({ ...p, mode: 'cards' })).info;
+
+  const wall = 2; // bin plastic, for the preview only
+  const bottom: Placement[] = [];
+  const ends: Placement[] = [];
+  const sides: Placement[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cell = r * cols + c;
+      const x0 = t + c * (cw + t) + (cw - bw) / 2;
+      const y0 = t + r * (ch + t);
+      const z0 = D - bd;
+      bottom.push({ origin: [x0, y0, z0], u: [1, 0, 0], v: [0, 0, 1], n: [0, 1, 0], cell });
+      ends.push({ origin: [x0, y0, z0], u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1], cell });
+      ends.push({ origin: [x0, y0, D - wall], u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1], cell });
+      sides.push({ origin: [x0, y0, z0], u: [0, 0, 1], v: [0, 1, 0], n: [1, 0, 0], cell });
+      sides.push({ origin: [x0 + bw - wall, y0, z0], u: [0, 0, 1], v: [0, 1, 0], n: [1, 0, 0], cell });
+    }
+  }
+  const bin = (name: string, w: number, h: number, instances: Placement[]): PartDef =>
+    ({ name, kind: 'bin', noCut: true, depth: wall, shape: { outline: rect(0, 0, w, h), holes: [] }, instances });
+  const parts = [
+    ...cabinetParts(p, dims),
+    bin('Bin', bw, bd, bottom),
+    bin('Bin', bw, bh, ends),
+    bin('Bin', bd, bh, sides),
+  ];
+
+  const warnings: Warning[] = [];
+  // Shelves carry the bins on thin sheet; long unsupported spans sag
+  if (cw > 100 * t) {
+    warnings.push({
+      text: `Each shelf spans ${L(cw)} between supports in ${L(t)} material, so it may sag under full bins. Thicker material helps${p.binFacing === 'wide' ? ', or turn the bins narrow end out' : ''}.`,
+      fix: p.binFacing === 'wide' ? { label: 'Narrow end out', key: 'binFacing', patch: { binFacing: 'narrow' } } : undefined,
+    });
+  }
+  if (p.binSideGap < 2) {
+    warnings.push({
+      text: `Only ${L(p.binSideGap)} of side clearance: bins may bind if your cut runs a little tight.`,
+      fix: { label: `Set side clearance to ${L(4)}`, key: 'binSideGap', patch: { binSideGap: 4 } },
+    });
+  }
+  if (p.fingerW < 2 * t) {
+    const v = Math.ceil(3 * t);
+    warnings.push({
+      text: 'Finger width is under 2× material thickness, so the joints will be fragile.',
+      fix: { label: `Set finger width to ${L(v)}`, key: 'fingerW', patch: { fingerW: v } },
+    });
+  }
+  return { dims, parts, drawer: info, warnings };
+}
+
 export function buildModel(p: Params): Model {
+  if (p.mode === 'bins') return buildBinModel(p);
   const dims = computeDims(p);
   const drawers = drawerParts(p, dims);
   const info = drawers.info;

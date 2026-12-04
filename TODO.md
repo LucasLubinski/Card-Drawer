@@ -6,6 +6,7 @@ Collect features here first, then build them together in one pass (some depend o
 <!-- Add features here. One line each; note any dependency, e.g. "(needs: presets)". -->
 
 ## Needs checking on a real cut
+- Plano 3700 sizes are the listed ones (14 x 9.13 x 2 in, Deep 3.25 in); measure a real bin, including the latch/handle lip
 - Art window size/position is estimated from MTG card proportions (~82% × 44% of the card, ~12% from the top); check against a real card
 - Material preset kerf/clearance values are starting points; cut a test joint per material
 - Display card slot depth is now adjustable (default 3 mm); a sleeved card is ~0.6 mm, so check how loose the default feels
@@ -16,7 +17,6 @@ Collect features here first, then build them together in one pass (some depend o
 - Stackable modules: interlocking top/bottom so cabinets stack, as the Etsy listing advertises
 - Divider label tabs (raised tab instead of a full-width top edge)
 - Download all sheets as one .zip instead of separate files
-- Better sheet packing (fill gaps beside tall parts)
 - Assembly guide: step order plus a numbered parts list
 
 ## Done
@@ -50,3 +50,7 @@ Collect features here first, then build them together in one pass (some depend o
 - Full-card window lip split into top / sides / bottom sliders with a chain to link all three (linked by default; relinking copies the side lip to top and bottom)
 - A knob hole that can't be cut (auto position with no room, or custom off the front / over the window or slot) is left out of the cut files and shown as a red marker on the front in 3D, with a warning saying why
 - Cut sheets: oversized one-off sheets (part bigger than the chosen sheet) are flagged with their size and listed last; sheet summary counts them separately
+- Divider notches stay square on shaped sides (fillets only on the S-steps)
+- Better sheet packing: MaxRects with several sort orders and placement rules, best result kept (default 12 → 10 sheets, fill ~63% → ~76%)
+- Cut sheets editor: drag parts (snaps to margin and neighbours, Shift to turn off), R or right-click to rotate, drop on another sheet or a new one, overlaps and margin crossings shown red, Ctrl+Z/Ctrl+Y, Reset to auto layout; edits are kept until a part changes size
+- Plano bin rack mode: Card drawers / Plano bins switch at the top of the sidebar; rows x columns of bins, 3700 and 3700 Deep presets, short end or long side out, side/top/back clearance, shelf-sag warning

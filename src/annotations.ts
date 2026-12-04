@@ -67,7 +67,51 @@ export function annotate(key: keyof Params, p: Params, model: Model): Annotation
   const kb = info.knobBlocked;
   const knobBlockedNote: Note[] | undefined = kb && [{ at: [kb.x, kb.y + kb.d / 2 + 10, dd + 2], text: `Knob hole not cut: it ${kb.reason}` }];
 
+  // Bin mode: the focus "drawer" is the bin in the top-right opening (dw/dh/dd are its size)
+  const binOnly = (part: PartDef, inst: Placement) => part.kind === 'bin' && inst.cell === focusCell;
+  const narrow = p.binFacing === 'narrow';
+
   switch (key) {
+    case 'binL':
+    case 'binW': {
+      // The long side runs front to back when the narrow end faces out
+      const deep = (key === 'binL') === narrow;
+      const v = key === 'binL' ? p.binL : p.binW;
+      return {
+        ...focus, focusPull: pulled, highlight: binOnly,
+        drawerDims: [deep
+          ? { a: [dw, dh, 0], b: [dw, dh, dd], off: [18, 0, 0], label: `bin ${key === 'binL' ? 'length' : 'width'} ${mm(v)}` }
+          : { a: [0, dh, dd], b: [dw, dh, dd], off: [0, 16, 0], label: `bin ${key === 'binL' ? 'length' : 'width'} ${mm(v)}` }],
+      };
+    }
+    case 'binH':
+      return {
+        ...focus, focusPull: pulled, highlight: binOnly,
+        drawerDims: [{ a: [dw, 0, dd], b: [dw, dh, dd], off: [16, 0, 0], label: `bin height ${mm(dh)}` }],
+      };
+    case 'binFacing':
+      return {
+        ...focus, focusPull: 0, highlight: binOnly,
+        notes: [{ at: [W / 2, H + 30, D], text: narrow ? 'Short end out: bins slide in lengthwise' : 'Long side out: wider, shallower cabinet' }],
+        dims: [{ a: [W, H, 0], b: [W, H, D], off: [18, 0, 0], label: `cabinet ${mm(D)} deep` }],
+      };
+    case 'binSideGap':
+      return {
+        ...focus, focusPull: 0, highlight: binOnly,
+        dims: [{ a: [cellX0, y0, D], b: [cellX0 + cw, y0, D], off: [0, -14, 0], label: `opening ${mm(cw)} · ${mm(p.binSideGap)} clearance` }],
+      };
+    case 'binTopGap':
+      return {
+        ...focus, focusPull: 0, highlight: binOnly,
+        dims: [{ a: [cellX0 + cw, y0 + dh, D], b: [cellX0 + cw, y0 + ch, D], off: [14, 0, 0], label: `space above ${mm(p.binTopGap)}` }],
+      };
+    case 'binBackGap':
+      return {
+        ...focus, focusPull: 0, highlight: (part) => part.name === 'Cabinet back' || part.kind === 'bin',
+        dims: [{ a: [cellX0 + cw, y0 + ch, t], b: [cellX0 + cw, y0 + ch, D - dd], off: [14, 0, 0], label: `space behind ${mm(p.binBackGap)}` }],
+      };
+    case 'mode':
+      return null;
     case 'rows':
       return {
         highlight: rows > 1 ? named('Shelf') : undefined,
@@ -322,7 +366,7 @@ export function annotate(key: keyof Params, p: Params, model: Model): Annotation
         highlight: (part) => part.kind !== 'cabinet',
         ...(p.pullOut > 0
           ? { dims: [{ a: [drawerOrigin[0] + dw, y0, D], b: [drawerOrigin[0] + dw, y0, D + p.pullOut], off: [16, 0, 0], label: `pulled out ${mm(p.pullOut)}` }] }
-          : { notes: [{ at: [W / 2, H + 30, D], text: 'Drag to slide all drawers out, or click a drawer' }] }),
+          : { notes: [{ at: [W / 2, H + 30, D], text: `Drag to slide all ${p.mode === 'bins' ? 'bins' : 'drawers'} out, or click one` }] }),
       };
     case 'ghostOpacity':
       return { ...focus, focusPull: pulled, highlight: inFocus };
